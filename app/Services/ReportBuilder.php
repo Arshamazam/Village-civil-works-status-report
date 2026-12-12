@@ -4,9 +4,11 @@ namespace App\Services;
 
 use App\Models\DailySummary;
 use App\Models\Setting;
+use App\Models\Site;
 use App\Models\Tehsil;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 
 class ReportBuilder
@@ -155,5 +157,83 @@ class ReportBuilder
         $payload['tendering_count'] = count($payload['tendering_rows']);
 
         return $payload;
+    }
+
+    /**
+     * Rows for sites outside the execution register (tendering/procurement or administratively
+     * suspended) in the same shape as a register row, tagged with the given report date, so
+     * sheet downloads can include every site rather than only those under active execution.
+     *
+     * @param  array{tehsil?: string|null, contractor?: string|null, village?: string|null}  $filters
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function nonExecutionRows(string $date, array $filters = []): Collection
+    {
+        $query = Site::whereIn('status', ['tendering', 'suspended'])
+            ->with(['tehsil', 'phase', 'package.contractor', 'priority', 'contractor']);
+
+        if (! empty($filters['tehsil'])) {
+            $query->whereHas('tehsil', fn ($q) => $q->where('name', $filters['tehsil']));
+        }
+        if (! empty($filters['contractor'])) {
+            $query->whereHas('contractor', fn ($q) => $q->where('name', $filters['contractor']));
+        }
+        if (! empty($filters['village'])) {
+            $query->where('village_name', 'like', '%'.$filters['village'].'%');
+        }
+
+        return $query->get()->map(function ($site) use ($date) {
+            $isPhase0 = $site->phase && (str_contains(strtolower($site->phase->name), '0') || str_contains(strtolower($site->phase->code ?? ''), '0'));
+            $statusLabel = $site->status === 'tendering' ? 'Tendering / Procurement' : 'Suspended';
+
+            return [
+                'site_code' => $site->site_code,
+                'village' => $site->village_name,
+                'tehsil' => $site->tehsil->name ?? '',
+                'package' => $site->package->code ?? '—',
+                'phase_abbr' => $isPhase0 ? 'Ph-0' : 'Pilot',
+                'group_name' => strtoupper($site->status),
+                'priority_code' => (string) ($site->priority->code ?? ''),
+                'contractor' => $site->contractor->name ?? $site->package?->contractor?->name ?? 'Unassigned',
+                'day_status' => $site->status,
+                'status_label' => $statusLabel,
+                'physical_progress' => $site->physical_progress ?? 0,
+                'labour' => 0,
+                'machinery' => 0,
+                'idle_days' => 0,
+                'top_level_reason' => $statusLabel,
+                'reason_code' => '',
+                'expected_completion_date' => $site->expected_completion_date?->toDateString(),
+                'remarks' => $site->status === 'tendering'
+                    ? 'Site under tendering / procurement — civil works not yet started.'
+                    : 'Site suspended — not currently under execution.',
+                'report_date' => $date,
+            ];
+        });
+    }
+
+    /**
+     * Every register row (execution + non-execution sites) for a single date, each tagged with
+     * that date, for building multi-day weekly/monthly reports.
+     *
+     * @param  array{phase?: string|null, tehsil?: string|null, contractor?: string|null, village?: string|null}  $filters
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function allRegisterRowsForDate(string $date, array $filters = []): Collection
+    {
+        $fullPayload = $this->payloadFor($date);
+        $payload = ! empty($filters) ? $this->applyFilters($fullPayload, $filters) : $fullPayload;
+
+        $rows = collect($payload['register_rows'] ?? [])->map(function ($row) use ($date) {
+            $row['report_date'] = $date;
+
+            return $row;
+        });
+
+        if (empty($filters['phase'])) {
+            $rows = $rows->concat($this->nonExecutionRows($date, $filters));
+        }
+
+        return $rows->values();
     }
 }

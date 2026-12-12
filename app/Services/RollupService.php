@@ -24,7 +24,7 @@ class RollupService
 
         // Fetch all ongoing sites on date D
         $sites = Site::where('status', 'ongoing')
-            ->with(['phase', 'tehsil', 'package', 'priority', 'contractor'])
+            ->with(['phase', 'tehsil', 'package.contractor', 'priority', 'contractor'])
             ->get();
 
         // Fetch returns for date D
@@ -307,7 +307,7 @@ class RollupService
                 'group_name' => $groupName,
                 'village' => $site->village_name,
                 'tehsil' => $site->tehsil->name ?? '',
-                'contractor' => $site->contractor->name ?? 'Unassigned',
+                'contractor' => $site->contractor->name ?? $site->package?->contractor?->name ?? 'Unassigned',
                 'labour' => ($s->day_status === 'not_reported') ? 0 : $s->labour,
                 'machinery' => ($s->day_status === 'not_reported') ? 0 : $s->machinery,
                 'status_label' => $statusLabel,

@@ -124,6 +124,42 @@
         </div>
     </div>
 
+    <!-- Weekly / Monthly Excel Export -->
+    <div class="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4" x-data="{ periodType: 'week' }">
+        <div>
+            <h2 class="text-sm font-bold text-slate-900 uppercase tracking-wider">Weekly / Monthly Excel Report</h2>
+            <p class="text-xs text-slate-500 mt-1">Download every village's progress for a full week or month in one Excel sheet &mdash; one row per village per day, nothing summarised away.</p>
+        </div>
+
+        <form method="GET" action="{{ route('reports.export-period') }}" class="flex flex-wrap items-end gap-3">
+            <div class="flex items-center gap-1.5 bg-slate-100 rounded-lg p-1">
+                <button type="button" @click="periodType = 'week'"
+                        :class="periodType === 'week' ? 'bg-white shadow-xs text-slate-900' : 'text-slate-500'"
+                        class="px-3 py-1.5 rounded-md text-xs font-bold transition cursor-pointer">Weekly</button>
+                <button type="button" @click="periodType = 'month'"
+                        :class="periodType === 'month' ? 'bg-white shadow-xs text-slate-900' : 'text-slate-500'"
+                        class="px-3 py-1.5 rounded-md text-xs font-bold transition cursor-pointer">Monthly</button>
+            </div>
+            <input type="hidden" name="period_type" :value="periodType">
+
+            <div x-show="periodType === 'week'">
+                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Select Week</label>
+                <input type="week" name="week" value="{{ now()->format('o-\WW') }}"
+                       class="text-xs font-semibold rounded-lg border-slate-200 shadow-sm focus:border-brand-500 focus:ring-brand-500 p-2.5 border">
+            </div>
+            <div x-show="periodType === 'month'" x-cloak>
+                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Select Month</label>
+                <input type="month" name="month" value="{{ now()->format('Y-m') }}"
+                       class="text-xs font-semibold rounded-lg border-slate-200 shadow-sm focus:border-brand-500 focus:ring-brand-500 p-2.5 border">
+            </div>
+
+            <button type="submit" class="px-4 py-2.5 bg-slate-900 text-white text-xs font-bold rounded-lg hover:bg-slate-800 transition flex items-center gap-2">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                Download Excel
+            </button>
+        </form>
+    </div>
+
     <!-- Delivery Logs Table -->
     <div class="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4">
         <div class="flex items-center justify-between">

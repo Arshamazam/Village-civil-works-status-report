@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers\Dashboard;
 
+use App\Exports\CardDetailsExport;
+use App\Exports\DailyProgressExport;
+use App\Exports\NoProgressSitesExport;
 use App\Http\Controllers\Controller;
 use App\Models\Contractor;
 use App\Models\DailyReturn;
@@ -16,9 +19,6 @@ use App\Models\Tehsil;
 use App\Services\DashboardSummary;
 use App\Services\ReportBuilder;
 use App\Services\RollupService;
-use App\Exports\CardDetailsExport;
-use App\Exports\DailyProgressExport;
-use App\Exports\NoProgressSitesExport;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -287,7 +287,7 @@ class DashboardController extends Controller
         } catch (\Throwable $e) {
             return response()->streamDownload(function () use ($detail, $validated) {
                 $handle = fopen('php://output', 'w');
-                fputs($handle, "\xEF\xBB\xBF");
+                fwrite($handle, "\xEF\xBB\xBF");
                 fputcsv($handle, ['Site Code', 'Village Name', 'Tehsil', 'Package', 'Phase', 'Contractor', 'Status', 'Physical Progress (%)', 'Labour', 'Machinery', 'Idle Days', 'Root Cause / Reason', 'Remarks / Action Required', 'Report Date']);
                 foreach ($detail['rows'] as $r) {
                     fputcsv($handle, [
@@ -333,7 +333,7 @@ class DashboardController extends Controller
         // tendering/procurement or administratively suspended never appear in any downloaded
         // sheet, which reads as the sheet being incomplete / missing villages.
         if (empty($filters['phase'])) {
-            $rows = $rows->concat($this->nonExecutionRegisterRows($date, $filters));
+            $rows = $rows->concat($reportBuilder->nonExecutionRows($date, $filters));
         }
 
         $filename = 'PRSWSSP_Progress_Data_'.$date.($format === 'csv' ? '.csv' : '.xlsx');
@@ -343,7 +343,7 @@ class DashboardController extends Controller
         } catch (\Throwable $e) {
             return response()->streamDownload(function () use ($rows, $date) {
                 $handle = fopen('php://output', 'w');
-                fputs($handle, "\xEF\xBB\xBF");
+                fwrite($handle, "\xEF\xBB\xBF");
                 fputcsv($handle, ['Site Code', 'Village Name', 'Tehsil', 'Package', 'Phase', 'Priority', 'Contractor', 'Day Status', 'Status Description', 'Physical Progress (%)', 'Labour Count', 'Machinery Units', 'Idle Days', 'Blocker Category', 'Idle Reason Code', 'Expected Completion Date', 'Remarks / Required Action', 'Report Date']);
                 foreach ($rows as $r) {
                     fputcsv($handle, [
@@ -394,7 +394,7 @@ class DashboardController extends Controller
         // either, and belong in this sheet too — otherwise they silently never appear in any
         // downloadable sheet.
         if (empty($filters['phase'])) {
-            $noProgressRows = $noProgressRows->concat($this->nonExecutionRegisterRows($date, $filters))->values();
+            $noProgressRows = $noProgressRows->concat($reportBuilder->nonExecutionRows($date, $filters))->values();
         }
 
         $filename = 'PRSWSSP_No_Progress_Sites_'.$date.($format === 'csv' ? '.csv' : '.xlsx');
@@ -404,7 +404,7 @@ class DashboardController extends Controller
         } catch (\Throwable $e) {
             return response()->streamDownload(function () use ($noProgressRows, $date) {
                 $handle = fopen('php://output', 'w');
-                fputs($handle, "\xEF\xBB\xBF");
+                fwrite($handle, "\xEF\xBB\xBF");
                 fputcsv($handle, ['Site Code', 'Village Name', 'Tehsil', 'Package', 'Phase', 'Priority', 'Contractor', 'Issue Type', 'Status Description', 'Idle Days', 'Blocker Root Cause Category', 'Idle Reason Code', 'Physical Progress (%)', 'Target Completion Date', 'Remarks / Required Action', 'Report Date']);
                 foreach ($noProgressRows as $r) {
                     $dayStatus = (string) ($r['day_status'] ?? '');
@@ -437,59 +437,6 @@ class DashboardController extends Controller
                 'Content-Type' => 'text/csv; charset=UTF-8',
             ]);
         }
-    }
-
-    /**
-     * Rows for sites outside the execution register (tendering/procurement or administratively
-     * suspended) in the same shape as a register row, so sheet downloads can include every site
-     * rather than only those under active civil-works execution.
-     *
-     * @param  array{tehsil?: string|null, contractor?: string|null, village?: string|null}  $filters
-     * @return \Illuminate\Support\Collection<int, array<string, mixed>>
-     */
-    private function nonExecutionRegisterRows(string $date, array $filters = []): \Illuminate\Support\Collection
-    {
-        $query = Site::whereIn('status', ['tendering', 'suspended'])
-            ->with(['tehsil', 'phase', 'package', 'priority', 'contractor']);
-
-        if (! empty($filters['tehsil'])) {
-            $query->whereHas('tehsil', fn ($q) => $q->where('name', $filters['tehsil']));
-        }
-        if (! empty($filters['contractor'])) {
-            $query->whereHas('contractor', fn ($q) => $q->where('name', $filters['contractor']));
-        }
-        if (! empty($filters['village'])) {
-            $query->where('village_name', 'like', '%'.$filters['village'].'%');
-        }
-
-        return $query->get()->map(function ($site) use ($date) {
-            $isPhase0 = $site->phase && (str_contains(strtolower($site->phase->name), '0') || str_contains(strtolower($site->phase->code ?? ''), '0'));
-            $statusLabel = $site->status === 'tendering' ? 'Tendering / Procurement' : 'Suspended';
-
-            return [
-                'site_code' => $site->site_code,
-                'village' => $site->village_name,
-                'tehsil' => $site->tehsil->name ?? '',
-                'package' => $site->package->code ?? '—',
-                'phase_abbr' => $isPhase0 ? 'Ph-0' : 'Pilot',
-                'group_name' => strtoupper($site->status),
-                'priority_code' => (string) ($site->priority->code ?? ''),
-                'contractor' => $site->contractor->name ?? 'Unassigned',
-                'day_status' => $site->status,
-                'status_label' => $statusLabel,
-                'physical_progress' => $site->physical_progress ?? 0,
-                'labour' => 0,
-                'machinery' => 0,
-                'idle_days' => 0,
-                'top_level_reason' => $statusLabel,
-                'reason_code' => '',
-                'expected_completion_date' => $site->expected_completion_date?->toDateString(),
-                'remarks' => $site->status === 'tendering'
-                    ? 'Site under tendering / procurement — civil works not yet started.'
-                    : 'Site suspended — not currently under execution.',
-                'report_date' => $date,
-            ];
-        });
     }
 
     /**

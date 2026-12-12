@@ -106,6 +106,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/reports', [ReportController::class, 'index'])->name('reports.view');
     Route::get('/reports/html/{date}', [ReportController::class, 'showHtml'])->name('reports.html');
     Route::get('/reports/daily/{date}.pdf', [ReportController::class, 'downloadPdf'])->name('reports.pdf');
+    Route::get('/reports/export/period', [ReportController::class, 'exportPeriod'])->name('reports.export-period');
     Route::post('/reports/send-now', [ReportController::class, 'sendNow'])->name('reports.send-now');
     Route::post('/reports/resend', [ReportController::class, 'resend'])->name('reports.resend');
 });

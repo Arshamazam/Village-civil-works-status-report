@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Report;
 
+use App\Exports\PeriodProgressExport;
 use App\Http\Controllers\Controller;
 use App\Mail\DailyReportMail;
 use App\Models\DailySummary;
@@ -15,6 +16,8 @@ use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Validation\ValidationException;
+use Maatwebsite\Excel\Facades\Excel;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
 class ReportController extends Controller
@@ -133,5 +136,96 @@ class ReportController extends Controller
         return redirect()->back()->with('success', config('queue.default') === 'sync'
             ? "Report for {$date} sent to {$email}."
             : "Report for {$date} successfully queued to {$email}.");
+    }
+
+    /**
+     * Download a combined weekly or monthly progress report (.xlsx / .csv): every register row
+     * for every day in the selected period, so nothing is summarised or left out.
+     */
+    public function exportPeriod(Request $request, ReportBuilder $reportBuilder)
+    {
+        $validated = $request->validate([
+            'period_type' => ['required', 'in:week,month'],
+            'week' => ['required_if:period_type,week', 'nullable', 'regex:/^\d{4}-W\d{2}$/'],
+            'month' => ['required_if:period_type,month', 'nullable', 'regex:/^\d{4}-\d{2}$/'],
+            'format' => ['nullable', 'in:xlsx,csv'],
+            'phase' => ['nullable', 'string', 'max:50'],
+            'tehsil' => ['nullable', 'string', 'max:100'],
+            'contractor' => ['nullable', 'string', 'max:255'],
+            'village' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $tz = Setting::get('timezone', 'Asia/Karachi');
+        $today = Carbon::now($tz)->startOfDay();
+
+        if ($validated['period_type'] === 'week') {
+            [$isoYear, $isoWeek] = explode('-W', $validated['week']);
+            $start = Carbon::now($tz)->setISODate((int) $isoYear, (int) $isoWeek, 1)->startOfDay();
+            $end = Carbon::now($tz)->setISODate((int) $isoYear, (int) $isoWeek, 7)->startOfDay();
+            $periodLabel = "Week_{$isoWeek}_{$isoYear}";
+        } else {
+            $start = Carbon::parse($validated['month'].'-01', $tz)->startOfMonth();
+            $end = $start->copy()->endOfMonth()->startOfDay();
+            $periodLabel = $start->format('F_Y');
+        }
+
+        if ($start->greaterThan($today)) {
+            throw ValidationException::withMessages([
+                'period_type' => ['The selected period is entirely in the future; there is no data to report yet.'],
+            ]);
+        }
+
+        $end = $end->greaterThan($today) ? $today : $end;
+
+        $filters = array_filter($request->only(['phase', 'tehsil', 'contractor', 'village']));
+
+        $rows = collect();
+        $cursor = $start->copy();
+        while ($cursor->lte($end)) {
+            $rows = $rows->concat($reportBuilder->allRegisterRowsForDate($cursor->toDateString(), $filters));
+            $cursor->addDay();
+        }
+
+        $format = $validated['format'] ?? 'xlsx';
+        $filename = "PRSWSSP_{$periodLabel}_Report".($format === 'csv' ? '.csv' : '.xlsx');
+
+        try {
+            return Excel::download(
+                new PeriodProgressExport($rows),
+                $filename,
+                $format === 'csv' ? \Maatwebsite\Excel\Excel::CSV : \Maatwebsite\Excel\Excel::XLSX
+            );
+        } catch (\Throwable $e) {
+            return response()->streamDownload(function () use ($rows) {
+                $handle = fopen('php://output', 'w');
+                fwrite($handle, "\xEF\xBB\xBF");
+                fputcsv($handle, ['Report Date', 'Site Code', 'Village Name', 'Tehsil', 'Package', 'Phase', 'Priority', 'Contractor', 'Day Status', 'Status Description', 'Physical Progress (%)', 'Labour Count', 'Machinery Units', 'Idle Days', 'Blocker Category', 'Idle Reason Code', 'Expected Completion Date', 'Remarks / Required Action']);
+                foreach ($rows as $r) {
+                    fputcsv($handle, [
+                        $r['report_date'] ?? '',
+                        $r['site_code'] ?? '',
+                        $r['village'] ?? '',
+                        $r['tehsil'] ?? '',
+                        $r['package'] ?? '—',
+                        $r['phase_abbr'] ?? '',
+                        $r['group_name'] ?? $r['priority_code'] ?? '',
+                        $r['contractor'] ?? 'Unassigned',
+                        strtoupper((string) ($r['day_status'] ?? '')),
+                        $r['status_label'] ?? '',
+                        ($r['physical_progress'] ?? 0).'%',
+                        $r['labour'] ?? 0,
+                        $r['machinery'] ?? 0,
+                        $r['idle_days'] ?? 0,
+                        $r['top_level_reason'] ?? '',
+                        $r['reason_code'] ?? '',
+                        $r['expected_completion_date'] ?? '',
+                        $r['remarks'] ?? '',
+                    ]);
+                }
+                fclose($handle);
+            }, "PRSWSSP_{$periodLabel}_Report.csv", [
+                'Content-Type' => 'text/csv; charset=UTF-8',
+            ]);
+        }
     }
 }
