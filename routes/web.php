@@ -14,6 +14,7 @@ use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Dashboard\DashboardController;
 use App\Http\Controllers\Dashboard\EntryCorrectionController;
 use App\Http\Controllers\Field\ReturnController;
+use App\Http\Controllers\Mis\MisCaseController;
 use App\Http\Controllers\Report\ReportController;
 use App\Http\Controllers\Review\ReviewController;
 use Illuminate\Support\Facades\Route;
@@ -45,6 +46,11 @@ Route::middleware('auth')->group(function () {
         Route::post('/review/{return}/return', [ReviewController::class, 'returnItem'])->name('review.return');
         Route::post('/review/approve-all', [ReviewController::class, 'approveAll'])->name('review.approve-all');
         Route::post('/review/{return}/unlock', [ReviewController::class, 'unlock'])->name('review.unlock');
+    });
+
+    // MIS Case Tracking (EOT / IPC / VO noting numbers pending in a wing)
+    Route::middleware(['role:Super Admin|HQ Manager|Tehsil In-charge'])->group(function () {
+        Route::resource('mis-cases', MisCaseController::class)->except(['show']);
     });
 
     // Super Admin Routes (Master Data, Users, Audit, Settings)

@@ -91,6 +91,9 @@
                     <a href="{{ route('review.index') }}" class="px-3 py-2 rounded-md transition {{ request()->routeIs('review*') ? 'bg-slate-800 text-white font-semibold' : 'text-slate-300 hover:text-white hover:bg-slate-800/60' }}">
                         Tehsil Review
                     </a>
+                    <a href="{{ route('mis-cases.index') }}" class="px-3 py-2 rounded-md transition {{ request()->routeIs('mis-cases*') ? 'bg-slate-800 text-white font-semibold' : 'text-slate-300 hover:text-white hover:bg-slate-800/60' }}">
+                        MIS Monitoring
+                    </a>
                     @endhasanyrole
 
                     @hasanyrole('Super Admin|HQ Manager|Field Officer|Tehsil In-charge')
@@ -159,6 +162,7 @@
             <a href="{{ route('dashboard') }}" class="block px-3 py-2 rounded-md text-sm font-medium text-slate-200 hover:bg-slate-800">Dashboard</a>
             <a href="{{ route('field.today') }}" class="block px-3 py-2 rounded-md text-sm font-medium text-emerald-400 bg-emerald-950/40 border border-emerald-900/40">Today's Daily Return (Form DSM-1)</a>
             <a href="{{ route('review.index') }}" class="block px-3 py-2 rounded-md text-sm font-medium text-slate-200 hover:bg-slate-800">Tehsil Review</a>
+            <a href="{{ route('mis-cases.index') }}" class="block px-3 py-2 rounded-md text-sm font-medium text-slate-200 hover:bg-slate-800">MIS Monitoring</a>
             <a href="{{ route('reports.view') }}" class="block px-3 py-2 rounded-md text-sm font-medium text-slate-200 hover:bg-slate-800">Daily Mobilization Report</a>
             @hasrole('Super Admin')
             <a href="{{ route('admin.sites.index') }}" class="block px-3 py-2 rounded-md text-sm font-medium text-slate-200 hover:bg-slate-800">Master Data & Sites</a>
